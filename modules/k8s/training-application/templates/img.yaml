@@ -249,15 +249,6 @@ spec:
                     type: Format
                     fmt: "%s-bucket-access-policy"
               # Use the bucket name + the '-bucket-access-policy' suffix
-              # This will be the resulting name in aws
-              # Each bucket name must be unique, so this in turn will be unique
-              - fromFieldPath: "spec.parameters.name"
-                toFieldPath: "spec.forProvider.name"
-                transforms:
-                - type: string
-                  string:
-                    type: Format
-                    fmt: "%s-bucket-access-policy"
               - fromFieldPath: "spec.parameters.name"
                 toFieldPath: "spec.forProvider.description"
                 transforms:
