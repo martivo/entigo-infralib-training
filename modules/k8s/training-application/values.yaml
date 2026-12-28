@@ -34,27 +34,14 @@ dbupdate:
   image: entigolabs/entigo-infralib-training:db-v2
 
 redis:
-  global:
+  # shortcut: fixed password, enough for an in-cluster training cache; use existingSecret for anything else.
+  auth: true
+  authKey: redis-password
+  redisPassword: training-only
+  hardAntiAffinity: false
+  persistentVolume:
     storageClass: "gp3-no-retain"
-  replica:
-    replicaCount: 1
-    resources:
-      requests:
-        cpu: 10m
-        memory: 32Mi
-        ephemeral-storage: 100Mi
-      limits:
-        memory: 1024Mi
-        cpu: 1
-        ephemeral-storage: 1024Mi
-  master: 
-    resources:
-      requests:
-        cpu: 10m
-        memory: 32Mi
-        ephemeral-storage: 100Mi
-      limits:
-        memory: 1024Mi
-        cpu: 1
-        ephemeral-storage: 1024Mi
-
+    size: 1Gi
+  haproxy:
+    enabled: true
+    hardAntiAffinity: false
