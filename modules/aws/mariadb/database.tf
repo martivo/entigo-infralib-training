@@ -27,7 +27,7 @@ resource "aws_db_instance" "database" {
   storage_type         = "gp3"
   db_subnet_group_name = var.database_subnet_group
   engine               = "mariadb"
-  engine_version       = "10.11.9"
+  engine_version       = "10.11"
   instance_class       = var.instance_class
   db_name                 = replace(var.prefix, "-", "")
   identifier           = var.prefix
