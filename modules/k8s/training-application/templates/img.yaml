@@ -1,3 +1,31 @@
+# Crossplane 2 composes through a function and only serves the managed resource kinds that a policy activates.
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-patch-and-transform
+  annotations:
+      argocd.argoproj.io/sync-wave: "-5"
+spec:
+  package: xpkg.upbound.io/crossplane-contrib/function-patch-and-transform:v0.11.3
+---
+apiVersion: apiextensions.crossplane.io/v1alpha1
+kind: ManagedResourceActivationPolicy
+metadata:
+  name: {{ .Release.Name }}
+  annotations:
+      argocd.argoproj.io/sync-wave: "-5"
+spec:
+  activate:
+  - buckets.s3.aws.upbound.io
+  - bucketownershipcontrols.s3.aws.upbound.io
+  - bucketpublicaccessblocks.s3.aws.upbound.io
+  - bucketversionings.s3.aws.upbound.io
+  - bucketserversideencryptionconfigurations.s3.aws.upbound.io
+  - policies.iam.aws.upbound.io
+  - users.iam.aws.upbound.io
+  - userpolicyattachments.iam.aws.upbound.io
+  - accesskeys.iam.aws.upbound.io
+---
 apiVersion: apiextensions.crossplane.io/v1
 kind: CompositeResourceDefinition
 metadata:
@@ -54,324 +82,354 @@ spec:
   compositeTypeRef:
     apiVersion: entigo.io/v1alpha1
     kind: CompositeObjectStorageBucket
-  resources:
-    # Main S3 Bucket
-    - name: bucket
-      base:
-        apiVersion: s3.aws.upbound.io/v1beta1
-        kind: Bucket
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          writeConnectionSecretToRef:
-            namespace: crossplane-system
-          forProvider:
-            forceDestroy: true  # This enables force deletion of non-empty buckets
-            region: eu-north-1
-            tags:
-              created-by: "crossplane-composition"
-      patches:
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.writeConnectionSecretToRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-connection-details"
-      connectionDetails:
-        - name: bucket_name
-          fromConnectionSecretKey: id
-        - name: bucket_region
-          fromConnectionSecretKey: region
+  mode: Pipeline
+  pipeline:
+  - step: patch-and-transform
+    functionRef:
+      name: function-patch-and-transform
+    input:
+      apiVersion: pt.fn.crossplane.io/v1beta1
+      kind: Resources
+      resources:
+          # Main S3 Bucket
+          - name: bucket
+            base:
+              apiVersion: s3.aws.upbound.io/v1beta1
+              kind: Bucket
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                writeConnectionSecretToRef:
+                  namespace: crossplane-system
+                forProvider:
+                  forceDestroy: true  # This enables force deletion of non-empty buckets
+                  region: eu-north-1
+                  tags:
+                    created-by: "crossplane-composition"
+            patches:
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.writeConnectionSecretToRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-connection-details"
+            connectionDetails:
+              - name: bucket_name
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: id
+              - name: bucket_region
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: region
 
-    # Bucket Ownership Controls
-    - name: bucket-ownership
-      base:
-        apiVersion: s3.aws.upbound.io/v1beta1
-        kind: BucketOwnershipControls
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          forProvider:
-            rule:
-            - objectOwnership: BucketOwnerPreferred
-            region: eu-north-1
-      patches:
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.bucketRef.name"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-ownership"
+          # Bucket Ownership Controls
+          - name: bucket-ownership
+            base:
+              apiVersion: s3.aws.upbound.io/v1beta1
+              kind: BucketOwnershipControls
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                forProvider:
+                  rule:
+                  - objectOwnership: BucketOwnerPreferred
+                  region: eu-north-1
+            patches:
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.bucketRef.name"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-ownership"
 
-    # Public Access Block Configuration
-    - name: bucket-public-access-block
-      base:
-        apiVersion: s3.aws.upbound.io/v1beta1
-        kind: BucketPublicAccessBlock
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          forProvider:
-            blockPublicPolicy: true
-            blockPublicAcls: true
-            ignorePublicAcls: true
-            restrictPublicBuckets: true
-            region: eu-north-1
-      patches:
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.bucketRef.name"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-public-access-block"
+          # Public Access Block Configuration
+          - name: bucket-public-access-block
+            base:
+              apiVersion: s3.aws.upbound.io/v1beta1
+              kind: BucketPublicAccessBlock
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                forProvider:
+                  blockPublicPolicy: true
+                  blockPublicAcls: true
+                  ignorePublicAcls: true
+                  restrictPublicBuckets: true
+                  region: eu-north-1
+            patches:
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.bucketRef.name"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-public-access-block"
 
-    # Versioning Configuration
-    - name: bucket-versioning
-      base:
-        apiVersion: s3.aws.upbound.io/v1beta1
-        kind: BucketVersioning
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          forProvider:
-            versioningConfiguration:
-            - status: Suspended
-            region: eu-north-1
-      patches:
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.bucketRef.name"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-versioning"
+          # Versioning Configuration
+          - name: bucket-versioning
+            base:
+              apiVersion: s3.aws.upbound.io/v1beta1
+              kind: BucketVersioning
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                forProvider:
+                  versioningConfiguration:
+                  - status: Suspended
+                  region: eu-north-1
+            patches:
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.bucketRef.name"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-versioning"
 
-    # Server Side Encryption Configuration
-    - name: bucket-encryption
-      base:
-        apiVersion: s3.aws.upbound.io/v1beta1
-        kind: BucketServerSideEncryptionConfiguration
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          forProvider:
-            rule:
-            - applyServerSideEncryptionByDefault:
-              - sseAlgorithm: AES256
-            region: eu-north-1
-      patches:
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.bucketRef.name"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-encryption"
+          # Server Side Encryption Configuration
+          - name: bucket-encryption
+            base:
+              apiVersion: s3.aws.upbound.io/v1beta1
+              kind: BucketServerSideEncryptionConfiguration
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                forProvider:
+                  rule:
+                  - applyServerSideEncryptionByDefault:
+                    - sseAlgorithm: AES256
+                  region: eu-north-1
+            patches:
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.bucketRef.name"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-encryption"
 
           
-    # IAM Policy for bucket access - Updated to Upbound provider
-    - name: bucket-policy
-      base:
-        apiVersion: iam.aws.upbound.io/v1beta1
-        kind: Policy
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          writeConnectionSecretToRef:
-            namespace: crossplane-system
-          forProvider:
-            path: "/"
-      patches:
-        # We'll use the name defined in the claim/composite resource for the bucket name
-        # We suffix it with '-bucket-access-policy'
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-bucket-access-policy"
-        # Use the bucket name + the '-bucket-access-policy' suffix
-        # This will be the resulting name in aws
-        # Each bucket name must be unique, so this in turn will be unique
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-bucket-access-policy"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.description"
-          transforms:
-          - type: string
-            string:
-              fmt: "Policy for access to the %s bucket"
-        # CombineForComposite works just like the string transforms above
-        # Except we can define multiple placeholders in the fmt
-        # We need crossplane >= 1.3.0 for this feature
-        - type: CombineFromComposite
-          toFieldPath: "spec.forProvider.policy"
-          policy:
-            fromFieldPath: Required
-          combine:
-            variables:
-              - fromFieldPath: spec.parameters.name
-              - fromFieldPath: spec.parameters.name
-              - fromFieldPath: spec.parameters.name
-            strategy: string
-            # This policy gives a user full access to the bucket and bucket objects
-            string:
-              fmt: |
-                {
-                  "Version": "2012-10-17",
-                  "Statement": [
-                    {
-                      "Effect": "Allow",
-                      "Action": ["s3:*"],
-                      "Resource": [
-                        "arn:aws:s3:::%s"
-                      ]
-                    },
-                    {
-                      "Effect": "Allow",
-                      "Action": [
-                        "s3:*"
-                      ],
-                      "Resource": [
-                        "arn:aws:s3:::%s",
-                        "arn:aws:s3:::%s/*"
-                      ]
-                    }
-                  ]
-                }
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.writeConnectionSecretToRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-policy-details"
+          # IAM Policy for bucket access - Updated to Upbound provider
+          - name: bucket-policy
+            base:
+              apiVersion: iam.aws.upbound.io/v1beta1
+              kind: Policy
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                writeConnectionSecretToRef:
+                  namespace: crossplane-system
+                forProvider:
+                  path: "/"
+            patches:
+              # We'll use the name defined in the claim/composite resource for the bucket name
+              # We suffix it with '-bucket-access-policy'
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-bucket-access-policy"
+              # Use the bucket name + the '-bucket-access-policy' suffix
+              # This will be the resulting name in aws
+              # Each bucket name must be unique, so this in turn will be unique
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-bucket-access-policy"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.description"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "Policy for access to the %s bucket"
+              # CombineForComposite works just like the string transforms above
+              # Except we can define multiple placeholders in the fmt
+              # We need crossplane >= 1.3.0 for this feature
+              - type: CombineFromComposite
+                toFieldPath: "spec.forProvider.policy"
+                policy:
+                  fromFieldPath: Required
+                combine:
+                  variables:
+                    - fromFieldPath: spec.parameters.name
+                    - fromFieldPath: spec.parameters.name
+                    - fromFieldPath: spec.parameters.name
+                  strategy: string
+                  # This policy gives a user full access to the bucket and bucket objects
+                  string:
+                    fmt: |
+                      {
+                        "Version": "2012-10-17",
+                        "Statement": [
+                          {
+                            "Effect": "Allow",
+                            "Action": ["s3:*"],
+                            "Resource": [
+                              "arn:aws:s3:::%s"
+                            ]
+                          },
+                          {
+                            "Effect": "Allow",
+                            "Action": [
+                              "s3:*"
+                            ],
+                            "Resource": [
+                              "arn:aws:s3:::%s",
+                              "arn:aws:s3:::%s/*"
+                            ]
+                          }
+                        ]
+                      }
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.writeConnectionSecretToRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-policy-details"
 
-    # IAM User - Updated to Upbound provider
-    - name: bucket-user
-      base:
-        apiVersion: iam.aws.upbound.io/v1beta1
-        kind: User
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          writeConnectionSecretToRef:
-            namespace: crossplane-system
-          forProvider:
-            path: "/"
-      patches:
-        # Use bucket name suffixed with '-user'
-        # This will be the username of the iam account in AWS
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.writeConnectionSecretToRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user-details"
+          # IAM User - Updated to Upbound provider
+          - name: bucket-user
+            base:
+              apiVersion: iam.aws.upbound.io/v1beta1
+              kind: User
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                writeConnectionSecretToRef:
+                  namespace: crossplane-system
+                forProvider:
+                  path: "/"
+            patches:
+              # Use bucket name suffixed with '-user'
+              # This will be the username of the iam account in AWS
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.writeConnectionSecretToRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user-details"
 
-    # IAM User Policy Attachment - Updated to Upbound provider
-    - name: user-policy-attachment
-      base:
-        apiVersion: iam.aws.upbound.io/v1beta1
-        kind: UserPolicyAttachment
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          writeConnectionSecretToRef:
-            namespace: crossplane-system
-          # The contents of this are patched in below
-          forProvider: {}
-      patches:
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user-bucket-policy"
-        # Reference the policy we created above
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.policyArnRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-bucket-access-policy"
-        # Reference the user we created above
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.userRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.writeConnectionSecretToRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user-policy-details"
+          # IAM User Policy Attachment - Updated to Upbound provider
+          - name: user-policy-attachment
+            base:
+              apiVersion: iam.aws.upbound.io/v1beta1
+              kind: UserPolicyAttachment
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                writeConnectionSecretToRef:
+                  namespace: crossplane-system
+                # The contents of this are patched in below
+                forProvider: {}
+            patches:
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user-bucket-policy"
+              # Reference the policy we created above
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.policyArnRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-bucket-access-policy"
+              # Reference the user we created above
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.userRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.writeConnectionSecretToRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user-policy-details"
 
-    # IAM Access Key - Updated to Upbound provider
-    - name: access-key
-      base:
-        apiVersion: iam.aws.upbound.io/v1beta1
-        kind: AccessKey
-        spec:
-          deletionPolicy: Delete
-          providerConfigRef:
-            name: crossplane-aws
-          writeConnectionSecretToRef:
-            namespace: crossplane-system
-          forProvider: {}
-      patches:
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "metadata.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user-access-key"
-        # Reference the user we created above
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.forProvider.userRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user"
-        - fromFieldPath: "spec.parameters.name"
-          toFieldPath: "spec.writeConnectionSecretToRef.name"
-          transforms:
-          - type: string
-            string:
-              fmt: "%s-user-access-key"
-      connectionDetails:
-        # Fixed connection details for Upbound provider AccessKey
-        - name: account_id
-          fromConnectionSecretKey: username
-        - name: account_key
-          fromConnectionSecretKey: password
+          # IAM Access Key - Updated to Upbound provider
+          - name: access-key
+            base:
+              apiVersion: iam.aws.upbound.io/v1beta1
+              kind: AccessKey
+              spec:
+                deletionPolicy: Delete
+                providerConfigRef:
+                  name: crossplane-aws
+                writeConnectionSecretToRef:
+                  namespace: crossplane-system
+                forProvider: {}
+            patches:
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "metadata.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user-access-key"
+              # Reference the user we created above
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.forProvider.userRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user"
+              - fromFieldPath: "spec.parameters.name"
+                toFieldPath: "spec.writeConnectionSecretToRef.name"
+                transforms:
+                - type: string
+                  string:
+                    type: Format
+                    fmt: "%s-user-access-key"
+            connectionDetails:
+              # Fixed connection details for Upbound provider AccessKey
+              - name: account_id
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: username
+              - name: account_key
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: password
 ---
 apiVersion: entigo.io/v1alpha1
 kind: ObjectStorageBucket
