@@ -92,7 +92,7 @@ spec:
               name: db
         env:
         - name: REDIS_HOST
-          value: {{ .Release.Name }}-redis-master
+          value: {{ .Release.Name }}-redis-haproxy
         - name: REDIS_PASSWORD
           valueFrom:
             secretKeyRef:

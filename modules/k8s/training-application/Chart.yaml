@@ -24,6 +24,8 @@ version: 0.1.0
 appVersion: "1.16.0"
 
 dependencies:
-- name: redis
-  version: 18.1.1
-  repository: https://charts.bitnami.com/bitnami
+- name: redis-ha
+  alias: redis
+  #Modified lab fork of https://github.com/DandyDeveloper/charts/tree/master/charts/redis-ha
+  version: 4.35.2
+  repository: oci://ghcr.io/entigolabs/kube-devops-lab
