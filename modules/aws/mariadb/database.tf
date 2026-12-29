@@ -50,6 +50,7 @@ resource "aws_db_instance" "database" {
 
 resource "aws_secretsmanager_secret" "database" {
   name = "${var.prefix}-database"
+  recovery_window_in_days = 0
 }
 
 resource "aws_secretsmanager_secret_version" "database" {
