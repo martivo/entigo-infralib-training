@@ -40,6 +40,9 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    # after redis (wave 0) is healthy, or the api restarts until it is
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     app: api
     category: application
